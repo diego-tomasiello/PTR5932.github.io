@@ -1,0 +1,246 @@
+# Aula 08
+
+Este laboratório didático é dedicado a **elaboração de mapas** através dos pacotes `ggplot2`, `cowplot` e `ggspatial`. Para o desenvolvimento do laboratório, serão utilizadas as Zonas OD de 2023 do município de São Paulo.
+
+## **Objetivos de Aprendizagem**
+
+-   Aprender a:
+
+    -   Elaborar mapas com elementos cartográficos no R;
+
+    -   Elaborar mapas com diferentes métodos de classificação;
+
+    -   Elaborar painéis de mapas.
+
+## **Preparação do Ambiente no R**
+
+Execute o script abaixo para configurar o ambiente R necessário ao desenvolvimento do laboratório:
+
+```{r}
+#| eval: false
+
+#instalação de pacotes específicos para a aula de hoje
+install.packages(c("cowplot", "ggspatial", "viridis", "ggplot2", "S7"))
+
+# Carregar as bibliotecas fundamentais 
+library(sf)          # Manipulação de dados vetoriais (Simple Features)
+library(dplyr)       # Manipulação de dados
+library(rstudioapi)  # Apontar o diretório de trabalho
+library(data.table)  # Leitura de dados tabulares
+library(ggplot2)     # Visualização de dados
+library(cowplot)     # Extensão do ggplot2 para visualização de dados
+library(ggspatial)   # Extensão do ggplot2 para adicionar elementos cartográficos
+library(viridis)     # Fornece paletas de cores para representações gráficas
+library(classInt)    # Cria faixas de valores para variáveis numéricas
+
+# Configure o diretório de trabalho
+path <- selectDirectory(caption = "Select Working Directory") # rode esta linha para apontar o diretório de trabalho
+
+setwd(path)
+```
+
+> **Nota:** O comando `selectDirectory()` abre uma interface para que o usuário indique o diretório de trabalho.
+
+## **Roteiro de Execução Passo a Passo**
+
+### **Elaboração de um mapa com elementos cartográficos**
+
+No script abaixo, é elaborado um mapa da densidade de empregos de cada Zona OD do município de São Paulo, contendo os principais elementos cartográficos. Observe como utilizar a função ggplot, inserir a paleta de cores e adicionar os elementos cartográficos, como a escala gráfica e a indicação de norte, além de configurar o título, a fonte e os elementos da legenda:
+
+```{r}
+#| eval: false  
+
+tabela01 <- fread("tabela01_OD.csv") 
+
+zonas_od_sp <- read_sf("Zonas_2023.shp", options = "ENCODING=LATIN1") %>%
+  st_make_valid() %>%
+  filter(NumeroMuni == 36) %>%
+  st_transform(4326) %>%
+  left_join(as.data.frame(tabela01), by= c("NumeroZona" = "Zona"))
+
+zonas_od_sp <- zonas_od_sp %>%
+  mutate(Empregos = as.numeric(Empregos))
+
+zonas_od_sp <- zonas_od_sp %>%
+  mutate(Dens_Empregos = Empregos/(Area_ha_2/100))
+
+# Elaboração do mapa temático
+mapa_principal <- ggplot(data = zonas_od_sp) + # Camada de Polígonos tematizados por densidade de empregos 
+    geom_sf(aes(fill = Dens_Empregos), color = "white", linewidth = 0.04) +
+  
+# Escala de cor contínua perceptualmente uniforme (Viridis - Magma) 
+scale_fill_viridis_c( 
+  option = "magma", 
+  name = expression("Empregos por "*km^2*""), 
+  labels = scales::comma_format(big.mark = ".", decimal.mark = ",") 
+) + 
+  
+  # Elemento Cartográfico: Escala Gráfica 
+  annotation_scale(location = "br", # Bottom-Right (Canto inferior direito)
+                   width_hint = 0.25, 
+                   style = "ticks") + 
+  
+  # Elemento Cartográfico: Rosa dos Ventos / Indicador de Norte 
+  annotation_north_arrow(location = "br", # Bottom-Right (Canto inferior direito)
+                         which_north = "true", 
+                         pad_x = unit(0.3, "in"), 
+                         pad_y = unit(0.3, "in"), 
+                         style = north_arrow_minimal(text_size = 8) 
+  ) + 
+  
+  # Títulos e Fonte 
+  labs( title = "Densidade de Empregos nas Zonas OD de 2023 de São Paulo", 
+        subtitle = "Empregos por extensão territorial (km²)",
+        caption = "Fonte: Metrô (2023). Referencial WGS 1984" ) + 
+  
+  # Customização do Tema Cartográfico 
+  theme(plot.title = element_text(face = "bold", size = 14, color = "#2c3e50", margin = margin(b = 4)), 
+        plot.subtitle = element_text(size = 10, color = "#7f8c8d", margin = margin(b = 10)), 
+        plot.caption = element_text(size = 7, color = "#95a5a6", hjust = 1, margin = margin(t = 8)), 
+        legend.position = "right", legend.title = element_text(size = 9, face = "bold"), 
+        legend.text = element_text(size = 8), 
+        plot.margin = margin(10, 10, 10, 10) 
+  ) 
+
+# Visualizar mapa principal 
+print(mapa_principal)
+```
+
+### **Elaboração de mapas com diferentes métodos de classificação**
+
+Mapas elaborados com legendas em formato contínuo nem sempre permitem destacar de maneira eficaz as diferenças entre as feições, especialmente quando há grande concentração de valores em determinadas faixas. Uma alternativa é utilizar métodos de classificação que agrupam os valores em intervalos, transformando uma variável contínua em um conjunto de classes discretas. Diferentes métodos podem ser utilizados para definir os limites desses intervalos. No exemplo abaixo, utiliza-se o método **Natural Breaks (quebras naturais)**, que identifica agrupamentos na distribuição dos dados e define os limites das classes de modo a minimizar a variabilidade dos valores dentro de cada classe:
+
+```{r}
+#| eval: false
+
+# Natural Breaks (Jenks) - Minimiza variância intraclasse e maximiza interclasse 
+brks_jenks <- classIntervals(zonas_od_sp$Dens_Empregos, n = 5, style = "jenks")$brks 
+
+# Categorização do Dataset (Criação de Variáveis Discretas) 
+zonas_od_sp <- zonas_od_sp %>% 
+  mutate(cat_jenks = cut(Dens_Empregos, breaks = brks_jenks, include.lowest = TRUE, dig.lab = 5)) 
+
+ggplot(zonas_od_sp) + 
+  geom_sf(aes(fill = (cat_jenks)), color = "white", size = 0.04) + 
+  scale_fill_viridis_d(option = "magma", 
+                       name = expression("Densidade de Empregos\n(Emp/Km²)\n(Quebras Naturais)"))  + 
+ 
+   # Elemento Cartográfico: Escala Gráfica 
+  annotation_scale(location = "br", # Bottom-Right 
+                   width_hint = 0.25, 
+                   style = "ticks") + 
+  
+  # Elemento Cartográfico: Rosa dos Ventos / Indicador de Norte 
+  annotation_north_arrow(location = "br", # Bottom-Right
+                         which_north = "true", 
+                         pad_x = unit(0.3, "in"), 
+                         pad_y = unit(0.3, "in"), 
+                         style = north_arrow_minimal(text_size = 8)) + 
+  
+  # Títulos e Fonte dos dados 
+  labs( title = "Densidade de Empregos nas Zonas OD de 2023 de São Paulo", 
+        subtitle = "Empregos por extensão territorial (km²)",
+        caption = "Fonte: Metrô (2023). Referencial WGS 1984" ) + 
+  
+  theme(plot.title = element_text(face = "bold", size = 14, color = "#2c3e50", margin = margin(b = 4)), 
+        plot.subtitle = element_text(size = 10, color = "#7f8c8d", margin = margin(b = 10)), 
+        plot.caption = element_text(size = 7, color = "#95a5a6", hjust = 1, margin = margin(t = 8)), 
+        legend.position = "right", legend.title = element_text(size = 9, face = "bold"), 
+        legend.text = element_text(size = 8), 
+        plot.margin = margin(10, 10, 10, 10) 
+  ) 
+
+```
+
+### **Elaboração de painel de mapas**
+
+Em trabalhos acadêmicos, é comum apresentar mapas para caracterizar a área de estudo ou comparar resultados de diferentes cenários de intervenção, períodos ou métodos de representação cartográfica. Para isso, o R oferece diferentes possibilidades de criação de painéis de mapas. No script abaixo, será utilizado o pacote `cowplot` para organizar mapas adjacentes em um painel, permitindo comparar os resultados obtidos com diferentes métodos de classificação da variável de densidade de empregos por Zona OD:
+
+```{r}
+#| eval: false 
+
+# Quantis (Quantiles) - Divide em classes com número igual de feições (20% por classe) 
+brks_quantiles <- classIntervals(zonas_od_sp$Dens_Empregos, n = 5, style = "quantile")$brks 
+
+#Desvio Padrão (Standard Deviation) - Intervalos baseados na distância em relação à média 
+brks_sd <- classIntervals(zonas_od_sp$Dens_Empregos, style = "sd")$brks 
+
+# Manual (Fixed Intervals) - Limiares arbitrários ou normativos pré-definidos 
+brks_manual <- c(0, 25000, 50000, 75000, 100000, max(zonas_od_sp$Dens_Empregos) + 1)
+
+zonas_od_sp <- zonas_od_sp %>% 
+  mutate(cat_quantiles = cut(Dens_Empregos, breaks = brks_quantiles, include.lowest = TRUE, dig.lab = 5), 
+         cat_sd = cut(Dens_Empregos, breaks = brks_sd, include.lowest = TRUE, dig.lab = 5), 
+         cat_manual = cut(Dens_Empregos, breaks = brks_manual, include.lowest = TRUE, dig.lab = 5)) 
+
+# Função de Renderização dos Mapas 
+funcao_mapa_classificacao <- function(df, coluna_cat, titulo, paleta_opcao) { 
+  ggplot(df) + geom_sf(aes(fill = !!sym(coluna_cat)), color = "white", size = 0.04) + 
+    scale_fill_viridis_d(option = paleta_opcao, name = "Densidade de Empregos\n(Emp/Km²)") + 
+    annotation_scale(location = "br", # Bottom-Right 
+                     width_hint = 0.25, 
+                     style = "ticks") + 
+    annotation_north_arrow(location = "br", # Bottom-Right 
+                           which_north = "true", 
+                           pad_x = unit(0.3, "in"), 
+                           pad_y = unit(0.3, "in"), 
+                           style = north_arrow_minimal(text_size = 8)) + 
+    labs(title = titulo) + 
+    theme_void() + 
+    theme(plot.title = element_text(face = "bold", size = 14, color = "#2c3e50", margin = margin(b = 4)), 
+          plot.subtitle = element_text(size = 10, color = "#7f8c8d", margin = margin(b = 10)), 
+          plot.caption = element_text(size = 7, color = "#95a5a6", hjust = 1, margin = margin(t = 8)), 
+          legend.position = "right", legend.title = element_text(size = 9, face = "bold"), 
+          legend.text = element_text(size = 8), 
+          plot.margin = margin(10, 10, 10, 10) 
+    ) 
+  } 
+
+# Gerar os 4 Mapas Individuais 
+mapa_jenks <- funcao_mapa_classificacao(zonas_od_sp, "cat_jenks", "1. Quebras Naturais (Jenks)", "viridis") 
+mapa_quantis <- funcao_mapa_classificacao(zonas_od_sp, "cat_quantiles", "2. Quantis (Quantiles)", "viridis") 
+mapa_sd <- funcao_mapa_classificacao(zonas_od_sp, "cat_sd", "3. Desvio Padrão (Std. Dev.)", "viridis") 
+mapa_manual <- funcao_mapa_classificacao(zonas_od_sp, "cat_manual", "4. Manual (Fixed Intervals)", "viridis")
+
+# Composição do Painel 2x2 com cowplot 
+painel_4mapas <- plot_grid(
+  mapa_jenks, 
+  mapa_quantis, 
+  mapa_sd, 
+  mapa_manual, 
+  ncol = 2, 
+  nrow = 2, 
+  label_size = 11 ) 
+
+# Adicionar cabeçalho geral 
+titulo_painel <- ggdraw() + 
+  draw_label( "Resultados de Diferentes Métodos de Classificação", 
+              fontface = 'bold', 
+              size = 13, 
+              color = "#2c3e50") 
+
+painel_final <- plot_grid(titulo_painel, painel_4mapas, ncol = 1, rel_heights = c(0.06, 1)) 
+
+# Visualizar painel de mapas 
+print(painel_final) 
+
+
+# Exportar em alta resolução 
+ggsave("mapa_comparacao_classificacoes.png", plot = painel_final, width = 11, height = 9, dpi = 300, bg = "white")
+
+
+```
+
+## Referências:
+
+<https://cran.r-project.org/web/packages/sf/index.html>
+
+<https://cran.r-project.org/web/packages/ggplot2/index.html>
+
+<https://cran.r-project.org/web/packages/cowplot/vignettes/introduction.html>
+
+<https://cran.r-project.org/web/packages/ggspatial/index.html>
+
+<https://cran.r-project.org/web/packages/viridis/vignettes/intro-to-viridis.html>
+
+<https://cran.r-project.org/web/packages/classInt/index.html>

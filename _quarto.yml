@@ -14,8 +14,8 @@ book:
     - aula05.qmd
     - aula06.qmd
     - aula07.qmd
+    - aula08.qmd
     - referencias.qmd
-
 
 #bibliography: references.bib
 
